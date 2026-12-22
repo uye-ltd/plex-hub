@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Keep one copy of the library database across a version change. Usage: plex-db-snapshot <version>
+#
+# A new Plex migrates the database, and an older Plex must not run on the result. uye-deploy rolls
+# back the image only, so the database follows here:
+#   newer version    copy the database, then let Plex migrate it
+#   older version    put back the copy made for that version; without one, refuse to start
+# A failure stops the container before Plex touches the database.
+set -euo pipefail
+
+current=$1
+root=${PLEX_HUB_CONFIG:-/config}
+databases="$root/Library/Application Support/Plex Media Server/Plug-in Support/Databases"
+state="$root/.plex-hub"
+names=(com.plexapp.plugins.library.db com.plexapp.plugins.library.blobs.db)
+
+say() { echo "plex-db-snapshot: $*"; }
+
+# Copy or move the databases with their write-ahead logs: transfer <command...> -- <from> <to>
+transfer() {
+    local command=() name suffix
+    while [[ "$1" != -- ]]; do command+=("$1"); shift; done
+    for name in "${names[@]}"; do
+        for suffix in '' -wal -shm; do
+            if [[ -e "$2/$name$suffix" ]]; then "${command[@]}" "$2/$name$suffix" "$3/"; fi
+        done
+    done
+}
+
+older() {  # older <a> <b>: is version a lower than b? The build hash after "-" has no order.
+    [[ "${1%%-*}" != "${2%%-*}" && "$(printf '%s\n' "${1%%-*}" "${2%%-*}" | sort -V | head -n 1)" == "${1%%-*}" ]]
+}
+
+remember() { echo "$current" > "$state/version.new"; mv "$state/version.new" "$state/version"; }
+
+mkdir -p "$state/snapshots"
+rm -rf "$state/incoming"
+last=$(cat "$state/version" 2>/dev/null || echo unknown)
+
+if [[ "$last" == "$current" ]]; then exit 0; fi
+if [[ ! -e "$databases/${names[0]}" ]]; then remember; exit 0; fi
+
+if [[ "$last" != unknown ]] && older "$current" "$last"; then
+    if [[ ! -e "$state/snapshots/$current/${names[0]}" ]]; then
+        say "the database belongs to $last and there is no copy for $current; not starting" >&2
+        exit 1
+    fi
+    # Keep the newer database until the next version change.
+    mkdir "$state/incoming"
+    transfer mv -- "$databases" "$state/incoming"
+    transfer mv -- "$state/snapshots/$current" "$databases"
+    rm -rf "$state/snapshots"
+    mkdir "$state/snapshots"
+    mv "$state/incoming" "$state/snapshots/$last"
+    remember
+    say "restored the database of $current"
+    exit 0
+fi
+
+mkdir "$state/incoming"
+transfer cp -p -- "$databases" "$state/incoming"
+rm -rf "$state/snapshots"
+mkdir "$state/snapshots"
+mv "$state/incoming" "$state/snapshots/$last"
+remember
+say "copied the database of $last before starting $current"

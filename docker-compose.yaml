@@ -1,0 +1,16 @@
+# Local run only. In production infra-ansible owns the Compose manifests
+# (roles/uye_deploy/files/compose/plex.yml and plex-exporter.yml).
+services:
+  plex:
+    build:
+      context: .
+      dockerfile: docker/plex/Dockerfile
+    environment:
+      TZ: Europe/Moscow
+    ports:
+      - "127.0.0.1:32400:32400"
+    tmpfs: ["/transcode:size=512m,mode=1777"]
+    stop_grace_period: 1m
+    volumes:
+      - "./config:/config"
+      - "${PLEX_MUSIC_PATH:?set it in .env}:/music:ro"

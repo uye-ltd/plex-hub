@@ -1,0 +1,21 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash disable=SC2154 # prefFile comes from /plex-common.sh
+# Write /etc/plex-hub/preferences.conf to Preferences.xml. 40-plex-first-run has created the file.
+set -euo pipefail
+source /plex-common.sh
+setPrefFile
+
+args=()
+while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    if [[ ! "$line" =~ ^([A-Za-z][A-Za-z0-9]*)=(.*)$ ]]; then
+        echo "preferences.conf: invalid line: $line" >&2
+        exit 1
+    fi
+    name=${BASH_REMATCH[1]} value=${BASH_REMATCH[2]}
+    # Delete and insert works for both a new and an existing setting.
+    args+=(--delete "/Preferences/@$name" --insert /Preferences --type attr -n "$name" -v "$value")
+done < /etc/plex-hub/preferences.conf
+
+asPlex xmlstarlet ed --inplace "${args[@]}" "$prefFile"
+echo "Applied $((${#args[@]} / 10)) settings from preferences.conf"
