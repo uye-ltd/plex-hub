@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Bind the server to a Plex account. Reads a token from https://plex.tv/claim on stdin; it is valid
+# for 4 minutes. A claimed server is left alone. The token never appears in the process list.
+set -euo pipefail
+
+claimed() { [[ "$(curl -q -fsS -m 10 http://127.0.0.1:32400/identity)" == *'claimed="1"'* ]]; }
+
+if claimed; then echo 'already claimed'; exit 0; fi
+
+IFS= read -r token || true
+if [[ ! "$token" =~ ^claim-[A-Za-z0-9_-]+$ ]]; then
+    echo 'plex-claim: expected a token that starts with "claim-"' >&2
+    exit 1
+fi
+curl -q -sS -m 60 -o /dev/null -X POST -K - <<<"url = \"http://127.0.0.1:32400/myplex/claim?token=$token\"" || true
+
+for _ in $(seq 10); do
+    if claimed; then echo 'claimed'; exit 0; fi
+    sleep 1
+done
+echo 'plex-claim: Plex did not accept the token; get a new one, it expires after 4 minutes' >&2
+exit 1

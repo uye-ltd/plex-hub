@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Create the music libraries that do not exist yet. An existing library is recognised by its folder
+# and never changed, so it can be renamed and tuned in the web interface.
+set -euo pipefail
+source /plex-common.sh
+setPrefFile
+token=$(getPref PlexOnlineToken)
+
+api() {
+    curl -q -fsS -m 60 -K <(if [[ -n "$token" ]]; then printf 'header = "X-Plex-Token: %s"\n' "$token"; fi) "$@"
+}
+
+library() {  # library <name> <folder> <language>
+    local name=$1 folder=$2 language=$3
+    if [[ ! -d "$folder" ]]; then
+        echo "plex-libraries: $folder is not mounted" >&2
+        exit 1
+    fi
+    if xmlstarlet sel -Q -t -c "//Location[@path='$folder']" <<<"$sections"; then
+        echo "exists: $name"
+        return
+    fi
+    # File tags come first (respectTags), genres only from tags (2), covers from files and Plex (1).
+    api -G -X POST -o /dev/null http://127.0.0.1:32400/library/sections \
+        --data-urlencode "name=$name" --data-urlencode "location=$folder" --data-urlencode "language=$language" \
+        -d type=artist -d agent=tv.plex.agents.music --data-urlencode 'scanner=Plex Music' \
+        --data-urlencode 'prefs[respectTags]=1' --data-urlencode 'prefs[genres]=2' \
+        --data-urlencode 'prefs[albumPosters]=1'
+    echo "created: $name"
+}
+
+sections=$(api http://127.0.0.1:32400/library/sections)
+library terra_incognita /music/terra_incognita en-US
+library russian_ark /music/russian_ark ru-RU

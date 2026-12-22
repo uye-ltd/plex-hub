@@ -1,0 +1,9 @@
+version: 2
+updates:
+  # Plex itself is updated by .github/workflows/update-plex.yml.
+  - package-ecosystem: docker
+    directory: /docker/exporter
+    schedule: {interval: weekly}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: monthly}

@@ -1,0 +1,6 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash disable=SC2016
+# Runs before Plex starts. As the plex user, because root must not follow links in /config.
+set -euo pipefail
+version=$(dpkg-query -W -f='${Version}' plexmediaserver)
+exec s6-setuidgid plex /usr/local/bin/plex-db-snapshot "$version"

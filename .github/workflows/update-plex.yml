@@ -1,0 +1,50 @@
+name: Update Plex
+
+# Follows the stable Plex channel without a review: test the new version, commit it to main, publish.
+# uye-deploy then installs it and restores the previous image and database if it does not start.
+on:
+  schedule:
+    - cron: '23 0 * * *'   # 3:23 in Moscow, inside the maintenance window
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-plex
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # commit to main
+      actions: write    # start ci.yml
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+
+      - name: Look for a new version
+        id: update
+        run: |
+          change=$(scripts/update-plex.sh)
+          echo "${change:-Plex is up to date}"
+          echo "version=${change#* }" >> "$GITHUB_OUTPUT"
+
+      - name: Test the new version
+        if: steps.update.outputs.version != ''
+        run: |
+          docker build -t plex-hub:new -f docker/plex/Dockerfile .
+          docker build -t plex-exporter:new -f docker/exporter/Dockerfile .
+          tests/smoke.sh plex-hub:new plex-exporter:new
+
+      - name: Commit and publish
+        if: steps.update.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.update.outputs.version }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "chore: update Plex to $VERSION" docker/plex/Dockerfile
+          git push origin HEAD:main
+          gh workflow run ci.yml --ref main
